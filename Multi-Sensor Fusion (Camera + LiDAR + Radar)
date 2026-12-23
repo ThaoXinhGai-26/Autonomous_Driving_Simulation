@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mô phỏng Multi-Sensor Fusion Auto-labeling</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: #0f172a;
+    color: #e2e8f0;
+    min-height: 100vh;
+    padding: 20px;
+  }
+  .container {
+    max-width: 1140px;
+    margin: 0 auto;
+  }
+  h1 {
+    text-align: center;
+    margin-bottom: 6px;
+    font-size: 1.85rem;
+    background: linear-gradient(90deg, #38bdf8, #818cf8);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .subtitle {
+    text-align: center;
+    color: #94a3b8;
+    margin-bottom: 20px;
+    font-size: 0.95rem;
+  }
+  .main {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 960px) {
+    .main {
+      grid-template-columns: 1fr;
+    }
+  }
+  .canvas-wrapper {
+    position: relative;
+    width: 100%;
+    border-radius: 12px;
+    overflow: hidden;
+    border: 1px solid #334155;
+    background: #1e293b;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.4);
+  }
+  canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .panel {
+    background: #1e293b;
+    border-radius: 12px;
+    padding: 18px;
+    border: 1px solid #334155;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+  }
+  .panel h3 {
+    margin-bottom: 12px;
+    color: #38bdf8;
+    font-size: 1.05rem;
+    border-bottom: 1px solid #334155;
+    padding-bottom: 6px;
+  }
+  .section-title {
+    font-size: 0.85rem;
+    color: #94a3b8;
+    margin: 12px 0 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-weight: 600;
+  }
+  /* Sensor Toggles */
+  .sensor-toggles {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .toggle-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #0f172a;
+    border: 1px solid #334155;
+    color: #cbd5e1;
+    padding: 9px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    transition: all 0.2s;
+  }
+  .toggle-btn:hover {
+    border-color: #64748b;
+  }
+  .toggle-btn .badge {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    margin-right: 8px;
+    display: inline-block;
+  }
+  .toggle-btn .left {
+    display: flex;
+    align-items: center;
+    font-weight: 600;
+  }
+  .toggle-btn .state-pill {
+    font-size: 0.75rem;
+    padding: 2px 8px;
+    border-radius: 12px;
+    background: #334155;
+    color: #94a3b8;
+  }
+  .toggle-btn.active-cam { border-color: #38bdf8; color: #f8fafc; background: rgba(56, 189, 248, 0.1); }
+  .toggle-btn.active-cam .state-pill { background: #0284c7; color: #e0f2fe; }
+
+  .toggle-btn.active-lidar { border-color: #22c55e; color: #f8fafc; background: rgba(34, 197, 94, 0.1); }
+  .toggle-btn.active-lidar .state-pill { background: #16a34a; color: #dcfce7; }
+
+  .toggle-btn.active-radar { border-color: #f59e0b; color: #f8fafc; background: rgba(245, 158, 11, 0.1); }
+  .toggle-btn.active-radar .state-pill { background: #d97706; color: #fef3c7; }
+
+  /* Weather Buttons */
+  .weather-group {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .weather-btn {
+    background: #0f172a;
+    color: #94a3b8;
+    border: 1px solid #334155;
+    padding: 7px 6px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.82rem;
+    transition: 0.2s;
+    text-align: center;
+  }
+  .weather-btn:hover { background: #334155; color: #e2e8f0; }
+  .weather-btn.active {
+    background: #2563eb;
+    border-color: #60a5fa;
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  /* Metrics Info */
+  .info-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 7px 0;
+    font-size: 0.88rem;
+  }
+  .info-row span { color: #94a3b8; }
+  .info-row strong { color: #f1f5f9; text-align: right; }
+  .val-good { color: #4ade80 !important; }
+  .val-warn { color: #fbbf24 !important; }
+  .val-bad  { color: #f87171 !important; }
+
+  /* Confidence Progress Bar */
+  .progress-wrap {
+    margin-top: 8px;
+    background: #0f172a;
+    border-radius: 999px;
+    height: 12px;
+    width: 100%;
+    overflow: hidden;
+    border: 1px solid #334155;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    transition: width 0.35s ease, background 0.35s ease;
+  }
+
+  /* Explanation Box */
+  .frame-desc {
+    margin-top: 14px;
+    padding: 12px;
+    background: #0f172a;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    line-height: 1.5;
+    border-left: 4px solid #38bdf8;
+    color: #cbd5e1;
+  }
+
+  /* Playback Controls */
+  .controls {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .ctrl-btn {
+    flex: 1;
+    background: #334155;
+    color: white;
+    border: none;
+    padding: 9px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.88rem;
+    font-weight: 600;
+    transition: 0.2s;
+  }
+  .ctrl-btn:hover { background: #475569; }
+  .ctrl-btn.active { background: #2563eb; }
+
+  /* Legend */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 12px;
+    font-size: 0.82rem;
+    color: #94a3b8;
+    background: #1e293b;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid #334155;
+  }
+  .legend span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+  }
+  .box-icon {
+    display: inline-block;
+    width: 14px;
+    height: 10px;
+    border: 2px solid #818cf8;
+    border-radius: 2px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Multi-Sensor Fusion (Camera + LiDAR + Radar)</h1>
+  <p class="subtitle">Kết hợp dữ liệu đa cảm biến để tạo nhãn 3D chính xác hơn</p>
+
+  <div class="main">
+    <div>
+      <div class="canvas-wrapper">
+        <canvas id="canvas" width="760" height="420"></canvas>
+      </div>
+
+      <div class="legend">
+        <span><span class="dot" style="background:#38bdf8"></span> Camera FOV / BBox (Ngữ nghĩa)</span>
+        <span><span class="dot" style="background:#22c55e"></span> LiDAR Point Cloud (3D Hình học)</span>
+        <span><span class="dot" style="background:#f59e0b"></span> Radar Vector (Vận tốc)</span>
+        <span><span class="box-icon"></span> Nhãn 3D Hợp nhất (Fused BBox)</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Trạng thái Fusion &amp; Nhãn 3D</h3>
+
+      <div class="section-title">1. Bật / Tắt Cảm biến</div>
+      <div class="sensor-toggles">
+        <button id="toggleCam" class="toggle-btn active-cam">
+          <div class="left"><span class="badge" style="background:#38bdf8"></span>Camera (RGB)</div>
+          <span class="state-pill">BẬT</span>
+        </button>
+        <button id="toggleLidar" class="toggle-btn active-lidar">
+          <div class="left"><span class="badge" style="background:#22c55e"></span>LiDAR (3D Cloud)</div>
+          <span class="state-pill">BẬT</span>
+        </button>
+        <button id="toggleRadar" class="toggle-btn active-radar">
+          <div class="left"><span class="badge" style="background:#f59e0b"></span>Radar (Doppler)</div>
+          <span class="state-pill">BẬT</span>
+        </button>
+      </div>
+
+      <div class="section-title">2. Điều kiện thời tiết</div>
+      <div class="weather-group">
+        <button id="wDay" class="weather-btn active">☀️ Ban ngày</button>
+        <button id="wNight" class="weather-btn">🌙 Ban đêm</button>
+        <button id="wFog" class="weather-btn">🌫️ Sương mù</button>
+      </div>
+
+      <div class="section-title">3. Kết quả gán nhãn trực tiếp</div>
+      <div class="info-row">
+        <span>Loại vật thể (Ngữ nghĩa):</span>
+        <strong id="valSemantic" class="val-good">Ô tô / Người đi bộ</strong>
+      </div>
+      <div class="info-row">
+        <span>Vị trí &amp; Hình học 3D:</span>
+        <strong id="valGeom" class="val-good">Chính xác (±0.05m)</strong>
+      </div>
+      <div class="info-row">
+        <span>Vận tốc tương đối:</span>
+        <strong id="valVel" class="val-good">Đo trực tiếp</strong>
+      </div>
+      <div class="info-row" style="margin-top: 10px;">
+        <span>Độ chính xác nhãn 3D:</span>
+        <strong id="valConf" style="font-size: 1rem;">98%</strong>
+      </div>
+      <div class="progress-wrap">
+        <div id="confBar" class="progress-bar" style="width: 98%; background: #22c55e;"></div>
+      </div>
+
+      <div class="frame-desc" id="desc">
+        <strong>Tất cả cảm biến hoạt động tốt:</strong> Camera nhận diện màu sắc và loại vật thể, LiDAR cung cấp hình học 3D chính xác, Radar đo trực tiếp vận tốc tương đối → Nhãn 3D đạt độ tin cậy tối đa.
+      </div>
+
+      <div class="controls">
+        <button id="btnPlay" class="ctrl-btn active">⏸ Pause</button>
+        <button id="btnReset" class="ctrl-btn">↺ Reset</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+// Trạng thái cảm biến & thời tiết
+const state = {
+  camera: true,
+  lidar: true,
+  radar: true,
+  weather: 'day', // 'day' | 'night' | 'fog'
+  playing: true,
+  time: 0
+};
+
+// Vị trí xe tự hành (Ego Vehicle)
+const ego = { x: 85, y: 210, w: 68, h: 34 };
+
+// Hai mục tiêu di chuyển (1 ô tô, 1 người đi bộ/xe đạp)
+const targets = [
+  {
+    id: 1,
+    name: 'Ô tô',
+    color: '#60a5fa',
+    x: 280, y: 165,
+    baseX: 280,
+    w: 76, h: 36,
+    speed: 18, // pixel/sec trên canvas
+    realVel: 12.5, // m/s tương đối hiển thị
+    lidarPts: []
+  },
+  {
+    id: 2,
+    name: 'Người đi bộ',
+    color: '#f472b6',
+    x: 490, y: 268,
+    baseX: 490,
+    w: 22, h: 22,
+    speed: -10,
+    realVel: -4.2,
+    lidarPts: []
+  }
+];
+
+// Tạo hạt sương mù để hiệu ứng đẹp mắt
+const fogParticles = Array.from({ length: 45 }, () => ({
+  x: Math.random() * canvas.width,
+  y: Math.random() * canvas.height,
+  r: 30 + Math.random() * 60,
+  vx: -12 - Math.random() * 15,
+  alpha: 0.08 + Math.random() * 0.1
+}));
+
+// Sinh điểm mây LiDAR bám trên bề mặt hướng về phía Ego
+function generateLidarPoints(t, isFog) {
+  const pts = [];
+  const count = t.id === 1 ? (isFog ? 22 : 34) : (isFog ? 10 : 16);
+  for (let i = 0; i < count; i++) {
+    // Tập trung nhiều điểm ở mặt trái (mặt quay về cảm biến Ego)
+    const onFront = Math.random() < 0.7;
+    let px, py;
+    if (onFront) {
+      px = t.x - t.w / 2 + (Math.random() - 0.5) * 4;
+      py = t.y + (Math.random() - 0.5) * t.h;
+    } else {
+      px = t.x + (Math.random() - 0.5) * t.w;
+      py = t.y + (Math.random() > 0.5 ? t.h / 2 : -t.h / 2) + (Math.random() - 0.5) * 4;
+    }
+    // Nhiễu trong sương mù
+    if (isFog) {
+      px += (Math.random() - 0.5) * 14;
+      py += (Math.random() - 0.5) * 14;
+    }
+    pts.push({ x: px, y: py });
+  }
+  return pts;
+}
+
+// Vẽ nền đường góc nhìn BEV
+function drawSceneBackground() {
+  ctx.fillStyle = state.weather === 'night' ? '#0b1120' : '#1e293b';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Lòng đường
+  ctx.fillStyle = state.weather === 'night' ? '#1e293b' : '#334155';
+  ctx.fillRect(0, 100, canvas.width, 220);
+
+  // Mép đường trên/dưới
+  ctx.strokeStyle = state.weather === 'night' ? '#475569' : '#94a3b8';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, 100); ctx.lineTo(canvas.width, 100);
+  ctx.moveTo(0, 320); ctx.lineTo(canvas.width, 320);
+  ctx.stroke();
+
+  // Vạch kẻ làn đứt nét
+  ctx.strokeStyle = state.weather === 'night' ? '#334155' : '#64748b';
+  ctx.setLineDash([22, 18]);
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(0, 210);
+  ctx.lineTo(canvas.width, 210);
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+// Vẽ vùng quét của các cảm biến
+function drawSensorFOVs() {
+  const ox = ego.x + ego.w / 2;
+  const oy = ego.y;
+
+  // Camera FOV (hình nón xanh dương)
+  if (state.camera) {
+    const camRange = state.weather === 'fog' ? 320 : (state.weather === 'night' ? 400 : 620);
+    const grad = ctx.createLinearGradient(ox, oy, ox + camRange, oy);
+    const alpha = state.weather === 'day' ? 0.22 : 0.12;
+    grad.addColorStop(0, `rgba(56, 189, 248, ${alpha})`);
+    grad.addColorStop(1, 'rgba(56, 189, 248, 0.0)');
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(ox + camRange, oy - camRange * 0.42);
+    ctx.lineTo(ox + camRange, oy + camRange * 0.42);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // LiDAR Rings (các vòng tròn khoảng cách xanh lá)
+  if (state.lidar) {
+    ctx.strokeStyle = 'rgba(34, 197, 94, 0.16)';
+    ctx.lineWidth = 1.2;
+    [120, 240, 360, 480, 600].forEach(r => {
+      ctx.beginPath();
+      ctx.arc(ego.x, ego.y, r, -Math.PI * 0.38, Math.PI * 0.38);
+      ctx.stroke();
+    });
+  }
+
+  // Radar Waves (sóng cam)
+  if (state.radar) {
+    const waveOffset = (state.time * 90) % 160;
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.25)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const r = 60 + waveOffset + i * 150;
+      if (r < 640) {
+        ctx.beginPath();
+        ctx.arc(ox, oy, r, -0.35, 0.35);
+        ctx.stroke();
+      }
+    }
+  }
+}
+
+// Vẽ xe tự hành (Ego Vehicle)
+function drawEgo() {
+  const x = ego.x - ego.w / 2;
+  const y = ego.y - ego.h / 2;
+
+  // Đèn pha vào ban đêm
+  if (state.weather === 'night') {
+    const beam = ctx.createLinearGradient(ego.x + ego.w/2, ego.y, ego.x + 280, ego.y);
+    beam.addColorStop(0, 'rgba(254, 240, 138, 0.35)');
+    beam.addColorStop(1, 'rgba(254, 240, 138, 0.0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(ego.x + ego.w/2, ego.y - 12);
+    ctx.lineTo(ego.x + 280, ego.y - 80);
+    ctx.lineTo(ego.x + 280, ego.y + 80);
+    ctx.lineTo(ego.x + ego.w/2, ego.y + 12);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Thân xe Ego
+  ctx.fillStyle = '#0ea5e9';
+  ctx.strokeStyle = '#e0f2fe';
+  ctx.lineWidth = 2;
+  roundRect(ctx, x, y, ego.w, ego.h, 8, true, true);
+
+  // Kính chắn gió
+  ctx.fillStyle = '#0f172a';
+  roundRect(ctx, x + ego.w - 22, y + 4, 14, ego.h - 8, 3, true, false);
+
+  // Cụm cảm biến trên nóc
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.arc(ego.x, ego.y, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = 'bold 11px Segoe UI';
+  ctx.textAlign = 'center';
+  ctx.fillText('EGO', ego.x, y - 8);
+  ctx.textAlign = 'left';
+}
+
+// Vẽ đối tượng thật (làm mờ khi tối/sương mù để nhấn mạnh vai trò cảm biến)
+function drawGroundTruthObject(t) {
+  ctx.save();
+  if (state.weather === 'night') ctx.globalAlpha = 0.45;
+  if (state.weather === 'fog') ctx.globalAlpha = 0.5;
+
+  ctx.fillStyle = '#475569';
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 1.5;
+
+  if (t.id === 1) {
+    // Ô tô
+    roundRect(ctx, t.x - t.w/2, t.y - t.h/2, t.w, t.h, 6, true, true);
+    ctx.fillStyle = '#1e293b';
+    roundRect(ctx, t.x - 16, t.y - t.h/2 + 4, 34, t.h - 8, 3, true, false);
+  } else {
+    // Người đi bộ (tròn + vai)
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Vẽ kết quả phát hiện của từng cảm biến & Fused BBox
+function drawDetections(t) {
+  const isCamDegraded = state.weather === 'night' || state.weather === 'fog';
+  const isLidarFog = state.weather === 'fog';
+
+  // 1. Camera Box (có sai số chiều sâu X nếu không có LiDAR)
+  if (state.camera && !(state.weather === 'fog' && t.x > 460)) {
+    const jitterX = state.lidar ? 0 : Math.sin(state.time * 4 + t.id) * (isCamDegraded ? 24 : 12);
+    const boxX = t.x + jitterX - t.w / 2 - 4;
+    const boxY = t.y - t.h / 2 - 4;
+    const boxW = t.w + 8;
+    const boxH = t.h + 8;
+
+    ctx.strokeStyle = isCamDegraded ? 'rgba(56, 189, 248, 0.55)' : '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+    ctx.setLineDash([]);
+
+    // Nhãn ngữ nghĩa từ Camera
+    const labelText = isCamDegraded && !state.lidar ? `${t.name}?` : t.name;
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = 'bold 11px Segoe UI';
+    ctx.fillText(labelText, boxX, boxY - 6);
+  }
+
+  // 2. LiDAR Point Cloud (chấm xanh lá)
+  if (state.lidar) {
+    t.lidarPts = generateLidarPoints(t, isLidarFog);
+    ctx.fillStyle = isLidarFog ? '#86efac' : '#22c55e';
+    t.lidarPts.forEach(p => {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, isLidarFog ? 1.8 : 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // 3. Radar Vector (mũi tên vận tốc màu cam)
+  if (state.radar) {
+    const arrowLen = t.realVel * 3.5;
+    const startX = t.x;
+    const startY = t.y;
+    const endX = startX + arrowLen;
+
+    ctx.strokeStyle = '#f59e0b';
+    ctx.fillStyle = '#f59e0b';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.lineTo(endX, startY);
+    ctx.stroke();
+
+    // Đầu mũi tên
+    const dir = arrowLen >= 0 ? 1 : -1;
+    ctx.beginPath();
+    ctx.moveTo(endX, startY);
+    ctx.lineTo(endX - dir * 8, startY - 5);
+    ctx.lineTo(endX - dir * 8, startY + 5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.font = 'bold 11px Segoe UI';
+    const vText = `v = ${t.realVel > 0 ? '+' : ''}${t.realVel.toFixed(1)} m/s`;
+    ctx.fillText(vText, t.x - t.w/2, t.y + t.h/2 + 16);
+  }
+
+  // 4. Fused 3D Bounding Box (khi có ít nhất LiDAR + 1 cảm biến khác, hoặc cả 3)
+  const activeCount = (state.camera ? 1 : 0) + (state.lidar ? 1 : 0) + (state.radar ? 1 : 0);
+  if (state.lidar && activeCount >= 2) {
+    const isFull = state.camera && state.lidar && state.radar;
+    const pad = 6;
+    ctx.strokeStyle = isFull ? '#818cf8' : '#e2e8f0';
+    ctx.lineWidth = isFull ? 2.8 : 2;
+    ctx.strokeRect(t.x - t.w/2 - pad, t.y - t.h/2 - pad, t.w + pad*2, t.h + pad*2);
+
+    // Điểm góc nhấn mạnh hộp 3D
+    ctx.fillStyle = isFull ? '#c7d2fe' : '#f8fafc';
+    const dist = ((t.x - ego.x) / 15).toFixed(1);
+    ctx.font = 'bold 11px Segoe UI';
+    const semantic = state.camera ? t.name : 'Unknown';
+    const tag = isFull
+      ? `[3D FUSED] ${semantic} | ${dist}m`
+      : `[3D] ${semantic} | ${dist}m`;
+    ctx.fillText(tag, t.x - t.w/2 - pad, t.y - t.h/2 - pad - 6);
+  }
+}
+
+// Vẽ hiệu ứng sương mù phủ lên canvas
+function drawWeatherOverlay() {
+  if (state.weather === 'fog') {
+    ctx.fillStyle = 'rgba(203, 213, 225, 0.22)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    fogParticles.forEach(p => {
+      if (state.playing) p.x += p.vx * 0.016;
+      if (p.x + p.r < 0) p.x = canvas.width + p.r;
+      ctx.fillStyle = `rgba(226, 232, 240, ${p.alpha})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (state.weather === 'night') {
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.35)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+}
+
+// Hàm phụ vẽ hình chữ nhật bo góc
+function roundRect(ctx, x, y, w, h, r, fill, stroke) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+  if (fill) ctx.fill();
+  if (stroke) ctx.stroke();
+}
+
+// Cập nhật thông số & giải thích ở Panel phải
+function updatePanelMetrics() {
+  const { camera: c, lidar: l, radar: r, weather: w } = state;
+
+  const elSem = document.getElementById('valSemantic');
+  const elGeo = document.getElementById('valGeom');
+  const elVel = document.getElementById('valVel');
+  const elConf = document.getElementById('valConf');
+  const elBar = document.getElementById('confBar');
+  const elDesc = document.getElementById('desc');
+
+  // 1. Ngữ nghĩa (Semantic)
+  if (!c) {
+    elSem.textContent = 'Không rõ (Unknown)';
+    elSem.className = 'val-bad';
+  } else if (w === 'day') {
+    elSem.textContent = 'Chính xác (Ô tô / Người)';
+    elSem.className = 'val-good';
+  } else {
+    elSem.textContent = 'Suy giảm do thiếu sáng/mù';
+    elSem.className = 'val-warn';
+  }
+
+  // 2. Vị trí & Hình học 3D
+  if (l) {
+    if (w === 'fog') {
+      elGeo.textContent = 'Khá tốt (hơi nhiễu ±0.2m)';
+      elGeo.className = 'val-warn';
+    } else {
+      elGeo.textContent = 'Chính xác (±0.05m)';
+      elGeo.className = 'val-good';
+    }
+  } else if (c) {
+    elGeo.textContent = 'Ước lượng mờ (±1.8m)';
+    elGeo.className = 'val-warn';
+  } else if (r) {
+    elGeo.textContent = 'Kém (chỉ thấy điểm phản xạ)';
+    elGeo.className = 'val-bad';
+  } else {
+    elGeo.textContent = 'Không có dữ liệu';
+    elGeo.className = 'val-bad';
+  }
+
+  // 3. Vận tốc tương đối
+  if (r) {
+    elVel.textContent = 'Đo trực tiếp (Doppler)';
+    elVel.className = 'val-good';
+  } else if (l || c) {
+    elVel.textContent = 'Phải ước lượng qua frame';
+    elVel.className = 'val-warn';
+  } else {
+    elVel.textContent = 'Không có dữ liệu';
+    elVel.className = 'val-bad';
+  }
+
+  // 4. Tính toán điểm tin cậy (Confidence Score)
+  let conf = 0;
+  if (c) conf += (w === 'day' ? 32 : w === 'night' ? 16 : 12);
+  if (l) conf += (w === 'fog' ? 36 : 44);
+  if (r) conf += 22;
+
+  conf = Math.min(98, conf);
+  elConf.textContent = conf + '%';
+  elBar.style.width = conf + '%';
+
+  if (conf >= 80) elBar.style.background = '#22c55e';
+  else if (conf >= 50) elBar.style.background = '#f59e0b';
+  else elBar.style.background = '#ef4444';
+
+  // 5. Giải thích động
+  let msg = '';
+  if (!c && !l && !r) {
+    msg = '<strong>Chưa bật cảm biến nào:</strong> Xe tự hành hoàn toàn "mù", không thể tạo nhãn 3D cho môi trường xung quanh.';
+  } else if (c && l && r) {
+    if (w === 'day') {
+      msg = '<strong>Tất cả cảm biến hoạt động tối ưu:</strong> Camera cung cấp ngữ nghĩa, LiDAR tạo hộp 3D chính xác, Radar đo vận tốc tức thời → <b>Fused 3D BBox</b> đạt độ tin cậy cao nhất.';
+    } else if (w === 'night') {
+      msg = '<strong>Ban đêm (Night):</strong> Camera bị giảm tầm nhìn đáng kể, nhưng nhờ có <b>LiDAR & Radar</b> không phụ thuộc ánh sáng, hệ thống vẫn duy trì nhãn 3D an toàn và chuẩn xác.';
+    } else {
+      msg = '<strong>Sương mù (Fog):</strong> Camera gần như bị mù ở xa và LiDAR có thêm nhiễu tán xạ. <b>Radar</b> đóng vai trò cứu cánh nhờ xuyên qua sương mù để giữ vị trí và vận tốc vật thể.';
+    }
+  } else if (c && !l && !r) {
+    msg = '<strong>Chỉ dùng Camera:</strong> Biết rõ màu sắc và loại vật thể nhưng không đo được chiều sâu chính xác (khung BBox bị dao động trên mặt phẳng BEV). Đặc biệt dễ lỗi khi trời tối hoặc sương mù.';
+  } else if (l && !c && !r) {
+    msg = '<strong>Chỉ dùng LiDAR:</strong> Hình học 3D và khoảng cách rất chuẩn nhưng không biết màu sắc hay ngữ nghĩa rõ ràng (khó phân biệt nhanh loại vật thể) và không đo vận tốc tức thời.';
+  } else if (r && !c && !l) {
+    msg = '<strong>Chỉ dùng Radar:</strong> Xuyên mọi thời tiết và đo vận tốc cực chuẩn, nhưng không thấy hình dáng 3D hay loại vật thể nên không thể vẽ Bounding Box chuẩn.';
+  } else if (c && l && !r) {
+    msg = '<strong>Camera + LiDAR:</strong> Kết hợp tốt giữa ngữ nghĩa và hình học 3D. Tuy nhiên vẫn thiếu dữ liệu vận tốc tức thời (Doppler) từ Radar khi vật thể di chuyển nhanh.';
+  } else if (c && r && !l) {
+    msg = '<strong>Camera + Radar:</strong> Có ngữ nghĩa và vận tốc, nhưng độ chính xác về kích thước và hình học 3D kém hơn hẳn khi thiếu LiDAR.';
+  } else if (l && r && !c) {
+    msg = '<strong>LiDAR + Radar:</strong> Hoạt động cực bền bỉ cả ban đêm lẫn sương mù với khoảng cách và vận tốc chuẩn. Chỉ thiếu thông tin ngữ nghĩa/màu sắc từ Camera.';
+  }
+  elDesc.innerHTML = msg;
+}
+
+// Vòng lặp chính
+let lastTs = 0;
+function loop(ts) {
+  const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;
+  lastTs = ts;
+
+  if (state.playing) {
+    state.time += dt;
+    targets.forEach(t => {
+      t.x += t.speed * dt;
+      if (t.x > 690) t.x = 190;
+      if (t.x < 190) t.x = 690;
+    });
+  }
+
+  drawSceneBackground();
+  drawSensorFOVs();
+  drawEgo();
+
+  targets.forEach(t => {
+    drawGroundTruthObject(t);
+    drawDetections(t);
+  });
+
+  drawWeatherOverlay();
+
+  requestAnimationFrame(loop);
+}
+
+// Gắn sự kiện cho các nút điều khiển
+const btnCam = document.getElementById('toggleCam');
+const btnLidar = document.getElementById('toggleLidar');
+const btnRadar = document.getElementById('toggleRadar');
+
+function syncToggleUI(btn, isActive, activeClass) {
+  btn.classList.toggle(activeClass, isActive);
+  btn.querySelector('.state-pill').textContent = isActive ? 'BẬT' : 'TẮT';
+}
+
+btnCam.onclick = () => {
+  state.camera = !state.camera;
+  syncToggleUI(btnCam, state.camera, 'active-cam');
+  updatePanelMetrics();
+};
+btnLidar.onclick = () => {
+  state.lidar = !state.lidar;
+  syncToggleUI(btnLidar, state.lidar, 'active-lidar');
+  updatePanelMetrics();
+};
+btnRadar.onclick = () => {
+  state.radar = !state.radar;
+  syncToggleUI(btnRadar, state.radar, 'active-radar');
+  updatePanelMetrics();
+};
+
+const weatherBtns = {
+  day: document.getElementById('wDay'),
+  night: document.getElementById('wNight'),
+  fog: document.getElementById('wFog')
+};
+
+Object.keys(weatherBtns).forEach(mode => {
+  weatherBtns[mode].onclick = () => {
+    state.weather = mode;
+    Object.values(weatherBtns).forEach(b => b.classList.remove('active'));
+    weatherBtns[mode].classList.add('active');
+    updatePanelMetrics();
+  };
+});
+
+const btnPlay = document.getElementById('btnPlay');
+btnPlay.onclick = () => {
+  state.playing = !state.playing;
+  btnPlay.textContent = state.playing ? '⏸ Pause' : '▶ Play';
+  btnPlay.classList.toggle('active', state.playing);
+};
+
+document.getElementById('btnReset').onclick = () => {
+  state.time = 0;
+  targets[0].x = targets[0].baseX;
+  targets[1].x = targets[1].baseX;
+  state.camera = true;
+  state.lidar = true;
+  state.radar = true;
+  state.weather = 'day';
+  state.playing = true;
+  syncToggleUI(btnCam, true, 'active-cam');
+  syncToggleUI(btnLidar, true, 'active-lidar');
+  syncToggleUI(btnRadar, true, 'active-radar');
+  Object.values(weatherBtns).forEach(b => b.classList.remove('active'));
+  weatherBtns.day.classList.add('active');
+  btnPlay.textContent = '⏸ Pause';
+  btnPlay.classList.add('active');
+  updatePanelMetrics();
+};
+
+// Khởi chạy
+updatePanelMetrics();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
